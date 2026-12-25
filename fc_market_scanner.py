@@ -2926,6 +2926,34 @@ def post(embeds: list[dict], dry_run: bool, db=None) -> None:
             time.sleep(1)
 
 
+def _send_long(text: str, ref_id: str | None = None, limit: int = 1900) -> None:
+    """Bot reply of any length: Discord rejects a message over 2000 characters (and then nothing shows), so it is
+    split on line breaks into parts that each fit; only the first part is a reply to the typed message."""
+    parts, cur = [], ""
+    for line in (text or "").split("\n"):
+        while len(line) > limit:                       # a single very long line
+            if cur:
+                parts.append(cur)
+                cur = ""
+            parts.append(line[:limit])
+            line = line[limit:]
+        if cur and len(cur) + len(line) + 1 > limit:
+            parts.append(cur)
+            cur = ""
+        cur += ("\n" if cur else "") + line
+    if cur:
+        parts.append(cur)
+    for i, p in enumerate(parts or ["(nothing to show)"]):
+        body = {"content": p, "allowed_mentions": {"parse": []}}
+        if i == 0 and ref_id:
+            body["message_reference"] = {"message_id": ref_id}
+        r = _bot("POST", f"/channels/{BOT_CHANNEL}/messages", json=body)
+        if r is not None and not r.ok:
+            print(f"[warn] bot reply part {i + 1} failed ({r.status_code}): {r.text[:150]}")
+        if i:
+            time.sleep(0.5)
+
+
 def read_reactions(db, now: float) -> None:
     """Your ✅ / ❌ / 💤 on recent drop alerts. ✅ logs the buy at the alert price (type the real price to correct it)
     and the bot confirms in the channel. The last 100 messages are read every scan, up to 500 (back to your oldest
@@ -4120,58 +4148,44 @@ def poll_channel(db, cards_map: dict, now: float) -> None:
             continue
         if low in ("holding", "holdings", "held", "portfolio", "inventory", "active cards", "open", "opened", "open cards", "opened cards", "bought list", "bought cards", "my cards", "open positions"):
             try:
-                _bot("POST", f"/channels/{BOT_CHANNEL}/messages",
-                     json={"content": holding_text(db, cards_map, now), "message_reference": {"message_id": m["id"]},
-                           "allowed_mentions": {"parse": []}})
+                _send_long(holding_text(db, cards_map, now), m["id"])
             except Exception as e:
                 print(f"[warn] bot reply failed: {e}")
             continue
         if low in ("market", "market now", "state"):
             try:
-                _bot("POST", f"/channels/{BOT_CHANNEL}/messages",
-                     json={"content": market_text(db), "message_reference": {"message_id": m["id"]},
-                           "allowed_mentions": {"parse": []}})
+                _send_long(market_text(db), m["id"])
             except Exception as e:
                 print(f"[warn] bot reply failed: {e}")
             continue
         if low in ("weekly", "weekly calls"):
             try:
-                _bot("POST", f"/channels/{BOT_CHANNEL}/messages",
-                     json={"content": weekly_text(db), "message_reference": {"message_id": m["id"]},
-                           "allowed_mentions": {"parse": []}})
+                _send_long(weekly_text(db), m["id"])
             except Exception as e:
                 print(f"[warn] bot reply failed: {e}")
             continue
         if low in ("fills", "fill"):
             try:
-                _bot("POST", f"/channels/{BOT_CHANNEL}/messages",
-                     json={"content": fills_text(db), "message_reference": {"message_id": m["id"]},
-                           "allowed_mentions": {"parse": []}})
+                _send_long(fills_text(db), m["id"])
             except Exception as e:
                 print(f"[warn] bot reply failed: {e}")
             continue
         if low in ("calls", "call"):
             try:
-                _bot("POST", f"/channels/{BOT_CHANNEL}/messages",
-                     json={"content": calls_text(db), "message_reference": {"message_id": m["id"]},
-                           "allowed_mentions": {"parse": []}})
+                _send_long(calls_text(db), m["id"])
             except Exception as e:
                 print(f"[warn] bot reply failed: {e}")
             continue
         if low in ("shadow", "adaptive"):
             try:
-                _bot("POST", f"/channels/{BOT_CHANNEL}/messages",
-                     json={"content": shadow_text(db), "message_reference": {"message_id": m["id"]},
-                           "allowed_mentions": {"parse": []}})
+                _send_long(shadow_text(db), m["id"])
             except Exception as e:
                 print(f"[warn] bot reply failed: {e}")
             continue
         jm = re.fullmatch(r"(?:trades|journal)(?:\s+(\d{1,3}))?", low)
         if jm:
             try:
-                _bot("POST", f"/channels/{BOT_CHANNEL}/messages",
-                     json={"content": journal_text(db, int(jm.group(1) or 7)), "message_reference": {"message_id": m["id"]},
-                           "allowed_mentions": {"parse": []}})
+                _send_long(journal_text(db, int(jm.group(1) or 7)), m["id"])
             except Exception as e:
                 print(f"[warn] bot reply failed: {e}")
             continue
